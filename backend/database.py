@@ -174,52 +174,111 @@ def seed_poc_data():
 
         logger.info("🌱 Seeding PoC dummy data...")
 
+        # ------------------------
         # 1. 고객
-        cursor.execute("""
-        INSERT INTO customers (customer_id, name)
-        VALUES ('CUST-001', '홍길동')
-        """)
+        # ------------------------
+        customers = [
+            ("CUST-001", "홍길동"),   # 반복 민원 고객
+            ("CUST-002", "김영희"),   # 배송 지연
+            ("CUST-003", "이철수"),   # AS 문의
+        ]
+        cursor.executemany(
+            "INSERT INTO customers (customer_id, name) VALUES (%s, %s)",
+            customers
+        )
 
+        # ------------------------
         # 2. 상담사
+        # ------------------------
         cursor.execute("""
         INSERT INTO counselors (name, role)
         VALUES ('김상담', 'senior')
         """)
         counselor_id = cursor.lastrowid
 
-        # 3. 세션 1
+        # =========================================================
+        # 고객 1: 반복 반품 문의
+        # =========================================================
+        # 세션 1
         cursor.execute("""
-        INSERT INTO sessions (customer_id, counselor_id, status)
-        VALUES ('CUST-001', %s, 'closed')
+        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
+        VALUES ('CUST-001', %s, 'closed', NOW())
         """, (counselor_id,))
         s1 = cursor.lastrowid
 
-        cursor.execute("""
+        cursor.executemany("""
         INSERT INTO utterances (session_id, speaker, content)
-        VALUES
-        (%s, 'customer', '반품하고 싶어요'),
-        (%s, 'counselor', '구매 후 7일 이내 반품이 가능합니다.')
-        """, (s1, s1))
+        VALUES (%s, %s, %s)
+        """, [
+            (s1, 'customer', '반품하고 싶어요'),
+            (s1, 'counselor', '구매 후 7일 이내 반품이 가능합니다.')
+        ])
 
-        # 4. 세션 2
         cursor.execute("""
-        INSERT INTO sessions (customer_id, counselor_id, status)
-        VALUES ('CUST-001', %s, 'closed')
+        INSERT INTO customer_reviews (session_id, rating, comment)
+        VALUES (%s, 4, '응대는 친절했어요')
+        """, (s1,))
+
+        # 세션 2
+        cursor.execute("""
+        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
+        VALUES ('CUST-001', %s, 'closed', NOW())
         """, (counselor_id,))
         s2 = cursor.lastrowid
 
-        cursor.execute("""
+        cursor.executemany("""
         INSERT INTO utterances (session_id, speaker, content)
-        VALUES
-        (%s, 'customer', '아직 반품 처리가 안 됐어요'),
-        (%s, 'counselor', '처리 상태를 확인 후 안내드리겠습니다.')
-        """, (s2, s2))
+        VALUES (%s, %s, %s)
+        """, [
+            (s2, 'customer', '아직 반품 처리가 안 됐어요'),
+            (s2, 'counselor', '처리 상태를 확인 후 안내드리겠습니다.')
+        ])
+
+        # =========================================================
+        # 고객 2: 배송 지연
+        # =========================================================
+        cursor.execute("""
+        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
+        VALUES ('CUST-002', %s, 'closed', NOW())
+        """, (counselor_id,))
+        s3 = cursor.lastrowid
+
+        cursor.executemany("""
+        INSERT INTO utterances (session_id, speaker, content)
+        VALUES (%s, %s, %s)
+        """, [
+            (s3, 'customer', '배송이 너무 늦어요'),
+            (s3, 'counselor', '3일 이상 지연 시 보상 포인트가 지급됩니다.')
+        ])
+
+        cursor.execute("""
+        INSERT INTO session_metrics (session_id, total_duration_sec, resolved)
+        VALUES (%s, 420, TRUE)
+        """, (s3,))
+
+        # =========================================================
+        # 고객 3: AS 문의 (리뷰 없음)
+        # =========================================================
+        cursor.execute("""
+        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
+        VALUES ('CUST-003', %s, 'closed', NOW())
+        """, (counselor_id,))
+        s4 = cursor.lastrowid
+
+        cursor.executemany("""
+        INSERT INTO utterances (session_id, speaker, content)
+        VALUES (%s, %s, %s)
+        """, [
+            (s4, 'customer', 'AS 기간이 아직 남아있나요?'),
+            (s4, 'counselor', '구매일로부터 1년까지 무상 AS 가능합니다.')
+        ])
 
         conn.close()
         logger.info("✅ PoC dummy data seeded successfully.")
 
     except Exception as e:
         logger.error(f"❌ Failed to seed PoC data: {e}")
+
 
 
 if __name__ == "__main__":
