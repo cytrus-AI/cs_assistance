@@ -152,7 +152,11 @@ async function fetchSummary() {
 
                 <h3>🧠 상담 이력 요약</h3>
                 <div style="white-space: pre-line; line-height:1.6;">
-                    ${data.raw_summary}
+                    ${data.raw_summary
+                    .split('\n')
+                    .map(line => `<div>• ${line.replace(/^-\s*/, '')}</div>`)
+                    .join('')}
+
                 </div>
             </div>
         `;
