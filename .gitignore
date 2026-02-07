@@ -1,0 +1,21 @@
+# env
+.env
+.env.*
+
+# python
+__pycache__/
+*.pyc
+*.pyo
+*.pkl
+venv/
+
+# vector db / rag artifacts
+chroma_db/
+
+# archives
+*.tar.gz
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db

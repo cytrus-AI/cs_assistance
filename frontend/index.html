@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS AI Assistant</title>
+    <style>
+        :root {
+            --primary-color: #2563eb;
+            --bg-color: #f3f4f6;
+            --card-bg: #ffffff;
+            --text-color: #1f2937;
+        }
+
+        body {
+            font-family: 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 95%;
+            /* Wider view */
+            margin: 0 auto;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+            background: var(--card-bg);
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+
+        /* ... existing styles ... */
+
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr;
+            /* Vertical Stack */
+            gap: 20px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 20px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            /* Make Summary smaller, Advisor larger */
+        }
+
+        #card-summary {
+            height: 200px;
+            /* Reduced height for summary */
+            overflow-y: auto;
+        }
+
+        #card-advisor {
+            height: 600px;
+            /* Increased height for advisor */
+            overflow-y: auto;
+        }
+
+        .card h2 {
+            margin-top: 0;
+            font-size: 1.2rem;
+            border-bottom: 2px solid #e5e7eb;
+            padding-bottom: 10px;
+            margin-bottom: 15px;
+        }
+
+        /* Removed agent-id class */
+
+        /* ... existing styles ... */
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <header>
+            <h1>🎧 CS AI Assistant POC</h1>
+            <div class="controls">
+                <input type="text" id="customerId" placeholder="Customer ID" value="CUST-001">
+                <button id="summaryBtn">이력 조회</button>
+                <button id="recordBtn">🎤 녹음 시작</button>
+            </div>
+        </header>
+
+        <div class="dashboard">
+            <!-- Customer Summary Area -->
+            <div class="card" id="card-summary">
+                <h2>고객 요약 정보</h2>
+                <div id="summaryResult">
+                    <p class="stt-text">고객 ID를 입력하고 조회를 누르세요.</p>
+                </div>
+            </div>
+
+            <!-- Real-time Advisor Area -->
+            <div class="card" id="card-advisor">
+                <h2>실시간 상담 도우미</h2>
+                <div id="liveResult">
+                    <p class="stt-text">대기 중...</p>
+                </div>
+            </div>
+        </div>
+        <p id="status">Ready</p>
+    </div>
+    <script src="app.js"></script>
+</body>
+
+</html>
