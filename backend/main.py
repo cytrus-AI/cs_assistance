@@ -46,6 +46,9 @@ async def startup_event():
 class SummaryRequest(BaseModel):
     customer_id: str
 
+class EndSessionRequest(BaseModel):
+    session_id: int
+
 # --------------------
 # Endpoints
 # --------------------
@@ -102,119 +105,70 @@ async def get_customer_summary(req: SummaryRequest):
 
 
 
+# --------------------
+# STT + Advisor
+# --------------------
 @app.post("/api/stt")
-async def upload_audio(
+async def stt(
     file: UploadFile = File(...),
-    customer_id: str = Form(...)
+    customer_id: str = Form(...),
+    session_id: int | None = Form(None)
 ):
-    # --------------------
-    # 1. Audio Save
-    # --------------------
     os.makedirs("uploads", exist_ok=True)
-    file_path = f"uploads/{file.filename}"
+    path = f"uploads/{file.filename}"
+    with open(path, "wb") as f:
+        shutil.copyfileobj(file.file, f)
 
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    transcription = "반품하고 싶은데 절차가 어떻게 되나요?"
+    if os.getenv("OPENAI_API_KEY"):
+        with open(path, "rb") as audio:
+            transcription = client.audio.transcriptions.create(
+                model="whisper-1",
+                file=audio,
+                language="ko"
+            ).text
 
-    # --------------------
-    # 2. STT
-    # --------------------
-    try:
-        if not os.getenv("OPENAI_API_KEY") or "your_" in os.getenv("OPENAI_API_KEY"):
-            transcription_text = "반품하고 싶은데 절차가 어떻게 되나요? 3일 정도 지났어요."
-        else:
-            with open(file_path, "rb") as audio_file:
-                transcript = client.audio.transcriptions.create(
-                    model="whisper-1",
-                    file=audio_file,
-                    language="ko"
-                )
-            transcription_text = transcript.text
-    except Exception as e:
-        logger.error(f"STT Error: {e}")
-        transcription_text = "STT 변환 실패"
+    conn = get_db_connection()
+    cursor = conn.cursor()
 
-    # --------------------
-    # 3. Agent 2 (Advisor)
-    # --------------------
-    advice = "상담 추천 실패"
-    manual_refs = []
-    web_refs = []
+    # 고객
+    cursor.execute("""
+        INSERT INTO customers (customer_id)
+        VALUES (%s)
+        ON DUPLICATE KEY UPDATE customer_id = customer_id
+    """, (customer_id,))
 
-    try:
-        crew_output = AdvisorCrew().kickoff(inputs={"query": transcription_text})
-
-        output_model = None
-        if hasattr(crew_output, "advice"):
-            output_model = crew_output
-        elif hasattr(crew_output, "pydantic") and crew_output.pydantic:
-            output_model = crew_output.pydantic
-
-        if output_model:
-            advice = output_model.advice
-            manual_refs = output_model.manual_refs
-            web_refs = [
-                {"title": r.title, "body": r.body, "url": r.url}
-                for r in output_model.web_refs
-            ]
-        else:
-            advice = str(crew_output)
-
-    except Exception as e:
-        logger.error(f"Advisor Crew Error: {e}")
-
-    # --------------------
-    # 4. DB Save (NEW SCHEMA)
-    # --------------------
-    try:
-        # customer_id 방어
-        if not customer_id or customer_id.strip() == "":
-            customer_id = "anonymous_user"
-
-        logger.info(f"[DEBUG] customer_id = '{customer_id}'")
-
-        conn = get_db_connection()
-        cursor = conn.cursor()
-
-        # 4-1. 고객 생성
-        cursor.execute(
-            """
-            INSERT INTO customers (customer_id)
-            VALUES (%s)
-            ON DUPLICATE KEY UPDATE customer_id = customer_id
-            """,
-            (customer_id,)
-        )
-
-        # 4-2. 세션 생성
-        cursor.execute(
-            """
-            INSERT INTO sessions (customer_id, status)
-            VALUES (%s, %s)
-            """,
-            (customer_id, "ongoing")
-        )
+    # 세션
+    if session_id is None:
+        cursor.execute("""
+            INSERT INTO sessions (customer_id, counselor_id, status)
+            VALUES (%s, %s, 'ongoing')
+        """, (customer_id, 1))  # 김상담 = 1
         session_id = cursor.lastrowid
 
-        # 4-3. 발화 저장
-        cursor.execute(
-            """
-            INSERT INTO utterances (session_id, speaker, content)
-            VALUES (%s, %s, %s)
-            """,
-            (session_id, "customer", transcription_text)
-        )
 
-        conn.close()
 
-    except Exception as e:
-        logger.error(f"DB Save Error: {e}")
+
+    # 고객 발화만 저장
+    cursor.execute("""
+        INSERT INTO utterances (session_id, speaker, content)
+        VALUES (%s, 'customer', %s)
+    """, (session_id, transcription))
+    conn.close()
+
+    # Agent2 (DB 저장 ❌)
+    advisor = AdvisorCrew()
+    advice_output = advisor.kickoff({"query": transcription})
 
     return {
-        "text": transcription_text,
-        "recommendation": advice,
-        "manual_refs": manual_refs,
-        "web_refs": web_refs
+        "session_id": session_id,
+        "text": transcription,
+        "recommendation": advice_output.advice,
+        "manual_refs": advice_output.manual_refs,
+        "web_refs": [
+            {"title": w.title, "body": w.body, "url": w.url}
+            for w in advice_output.web_refs
+        ]
     }
 
 
@@ -226,6 +180,27 @@ async def get_report():
     except Exception as e:
         logger.error(f"Report Crew Error: {e}")
         return {"report": "리포트 생성 실패"}
+
+
+@app.post("/api/session/end")
+async def end_session(req: EndSessionRequest):
+    logger.info(f"[END SESSION] session_id={req.session_id}")
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        UPDATE sessions
+        SET status='closed',
+            ended_at=NOW(),
+            counselor_id = 1 
+        WHERE session_id=%s
+    """, (req.session_id,)) #김상담 고정
+
+    logger.info(f"[END SESSION] affected rows={cursor.rowcount}")
+    conn.close()
+
+    return {"ok": True}
 
 
 # Frontend

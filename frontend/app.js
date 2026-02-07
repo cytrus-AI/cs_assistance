@@ -2,10 +2,13 @@ const recordBtn = document.getElementById('recordBtn');
 const summaryBtn = document.getElementById('summaryBtn');
 //const reportBtn = document.getElementById('reportBtn');
 const statusEl = document.getElementById('status');
+const endBtn = document.getElementById('endSessionBtn');
 
 let mediaRecorder;
 let audioChunks = [];
 let isRecording = false;
+let currentSessionId = null;
+
 
 // --- Config ---
 // Since we are running frontend and backend separately for POC, we assume backend is at localhost:8000
@@ -17,6 +20,7 @@ const API_BASE = 'http://localhost:8000';
 recordBtn.addEventListener('click', toggleRecording);
 summaryBtn.addEventListener('click', fetchSummary);
 //reportBtn.addEventListener('click', fetchReport);
+endBtn.onclick = endSession;
 
 // --- Functions ---
 
@@ -63,6 +67,9 @@ async function sendAudioData() {
     const formData = new FormData();
     formData.append('file', audioBlob, 'recording.webm');
     formData.append('customer_id', customerId);
+        if (currentSessionId) {
+        formData.append('session_id', currentSessionId);
+    }
 
     try {
         const response = await fetch(`${API_BASE}/api/stt`, {
@@ -70,7 +77,11 @@ async function sendAudioData() {
             body: formData
         });
         const data = await response.json();
+        currentSessionId = data.session_id;
+        console.log("📌 currentSessionId =", currentSessionId);
 
+
+        
         displayLiveResult(data);
         statusEl.textContent = 'Done.';
     } catch (err) {
@@ -119,6 +130,31 @@ function displayLiveResult(data) {
     // Prepend to show latest first
     container.innerHTML = html + container.innerHTML;
 }
+
+async function endSession() {
+    if (!currentSessionId) {
+        alert("진행 중인 상담이 없습니다.");
+        return;
+    }
+
+    await fetch(`${API_BASE}/api/session/end`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: currentSessionId })
+    });
+
+    currentSessionId = null;
+    isRecording = false;
+
+    // UI 초기화
+    document.getElementById("liveResult").innerHTML =
+        "<p class='stt-text'>대기 중...</p>";
+    statusEl.textContent = "상담 종료됨";
+
+    alert("상담이 종료되었습니다.");
+}
+
+
 
 async function fetchSummary() {
     const customerId = document.getElementById('customerId').value;
