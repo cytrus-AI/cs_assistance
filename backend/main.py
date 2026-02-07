@@ -53,11 +53,53 @@ class SummaryRequest(BaseModel):
 @app.post("/api/agent/summary")
 async def get_customer_summary(req: SummaryRequest):
     try:
-        result = SummaryCrew().kickoff(inputs={"customer_id": req.customer_id})
-        return {"summary": str(result)}
+        customer_id = req.customer_id
+        crew = SummaryCrew()
+
+        # ✅ Crew 실행
+        crew_output = crew.kickoff(inputs={"customer_id": customer_id})
+
+        # ✅ 핵심: text만 추출
+        summary_text = (
+            crew_output.text
+            if hasattr(crew_output, "text")
+            else str(crew_output)
+        )
+
+        # 고객 메타
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+            SELECT
+                c.customer_id,
+                c.name,
+                COUNT(s.session_id) AS total_sessions,
+                MAX(s.started_at) AS last_session_at
+            FROM customers c
+            LEFT JOIN sessions s ON c.customer_id = s.customer_id
+            WHERE c.customer_id = %s
+            GROUP BY c.customer_id, c.name
+        """, (customer_id,))
+        meta = cursor.fetchone()
+        conn.close()
+
+        return {
+            "customer": {
+                "id": meta["customer_id"],
+                "name": meta["name"] or "이름 없음",
+                "total_sessions": meta["total_sessions"],
+                "last_session_at": str(meta["last_session_at"])
+            },
+            "raw_summary": summary_text   # ✅ 이제 문자열
+        }
+
     except Exception as e:
         logger.error(f"Summary Crew Error: {e}")
-        return {"summary": "요약 정보를 가져올 수 없습니다."}
+        return {"error": "요약 정보를 가져올 수 없습니다."}
+
+
+
 
 
 @app.post("/api/stt")

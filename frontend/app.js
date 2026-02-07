@@ -1,6 +1,6 @@
 const recordBtn = document.getElementById('recordBtn');
 const summaryBtn = document.getElementById('summaryBtn');
-const reportBtn = document.getElementById('reportBtn');
+//const reportBtn = document.getElementById('reportBtn');
 const statusEl = document.getElementById('status');
 
 let mediaRecorder;
@@ -16,7 +16,7 @@ const API_BASE = 'http://localhost:8000';
 // --- Event Listeners ---
 recordBtn.addEventListener('click', toggleRecording);
 summaryBtn.addEventListener('click', fetchSummary);
-reportBtn.addEventListener('click', fetchReport);
+//reportBtn.addEventListener('click', fetchReport);
 
 // --- Functions ---
 
@@ -131,10 +131,33 @@ async function fetchSummary() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ customer_id: customerId })
         });
+
         const data = await response.json();
-        container.innerHTML = `<p>${data.summary}</p>`;
+        console.log("🔥 SUMMARY API RESPONSE:", data);
+
+        if (data.error) {
+            container.innerHTML = data.error;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="summary-card">
+                <h3>👤 고객 요약 정보</h3>
+                <div><strong>ID:</strong> ${data.customer.id}</div>
+                <div><strong>이름:</strong> ${data.customer.name}</div>
+                <div><strong>상담 횟수:</strong> ${data.customer.total_sessions}회</div>
+                <div><strong>최근 상담:</strong> ${data.customer.last_session_at}</div>
+
+                <hr style="margin:10px 0"/>
+
+                <h3>🧠 상담 이력 요약</h3>
+                <div style="white-space: pre-line; line-height:1.6;">
+                    ${data.raw_summary}
+                </div>
+            </div>
+        `;
     } catch (err) {
+        console.error(err);
         container.innerHTML = 'Error fetching summary.';
     }
 }
-

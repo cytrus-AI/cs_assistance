@@ -7,10 +7,13 @@ import logging
 logger = logging.getLogger(__name__)
 
 class CSTools:
-    
+
+    # -----------------------------
+    # Agent2용 (기존 유지)
+    # -----------------------------
     @tool("Search Internal Manual")
     def search_manual_tool(query: str):
-        """Useful for searching company internal manuals and regulations. Input should be a search query string."""
+        """Search company internal manuals."""
         try:
             results = search_manual(query)
             return "\n".join(results) if results else "No manual found."
@@ -19,65 +22,67 @@ class CSTools:
 
     @tool("Search Web")
     def search_web_tool(query: str):
-        """Useful for searching the internet for broader information, trends, or laws. Input should be a search query string."""
-        web_refs = []
-        
-        # 1. Try DuckDuckGo
+        """Search the web for external information."""
         try:
-            for backend in ['api', 'html', 'lite']:
-                try:
-                    with DDGS() as ddgs:
-                        results = list(ddgs.text(query, region='kr-kr', safesearch='on', max_results=2, backend=backend))
-                        if results:
-                            return "\n".join([f"Title: {r['title']}\nUrl: {r['href']}\nBody: {r['body']}" for r in results])
-                except Exception:
-                    continue
-        except Exception as e:
-            logger.error(f"DDG Search Error: {e}")
+            with DDGS() as ddgs:
+                results = list(ddgs.text(query, region="kr-kr", safesearch="on", max_results=2))
+                if not results:
+                    return "No web results found."
 
-        # 2. Try Google Search (Fallback)
-        try:
-            from googlesearch import search
-            results = list(search(query, num_results=2, advanced=True))
-            if results:
-                return "\n".join([f"Title: {r.title}\nUrl: {r.url}\nBody: {r.description}" for r in results])
+                return "\n".join([
+                    f"Title: {r['title']}\nUrl: {r['href']}\nBody: {r['body']}"
+                    for r in results
+                ])
         except Exception as e:
-            logger.error(f"Google Search Error: {e}")
-        
-        
-        # 3. Final Fallback (If all real searches fail)
-        logger.warning("All Web Searches Failed.")
-        return "Web search failed. Please try again later."
+            return f"Web search error: {e}"
 
+    # -----------------------------
+    # ✅ Agent1 핵심 Tool (NEW)
+    # -----------------------------
     @tool("Fetch Customer History")
     def fetch_customer_history(customer_id: str):
-        """Fetches the last 3 consultation logs for a given customer ID."""
+        """
+        Fetch recent consultation history of a customer
+        using sessions + utterances tables.
+        """
         try:
             conn = get_db_connection()
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT * FROM consultation_logs WHERE customer_id = %s ORDER BY created_at DESC LIMIT 3", 
-                (customer_id,)
-            )
-            logs = cursor.fetchall()
-            conn.close()
-            if not logs:
-                return "No previous consultation history found."
-            
-            history_text = "\n".join([f"- Date: {log['created_at']}, Summary: {log['summary']}" for log in logs])
-            return history_text
-        except Exception as e:
-            return f"Error fetching history: {e}"
 
-    @tool("Get Service Report Stats")
-    def get_report_stats(dummy: str = ""):
-        """Calculates average consultation time and satisfaction score from the database. Input is ignored."""
-        try:
-            conn = get_db_connection()
-            cursor = conn.cursor()
-            cursor.execute("SELECT AVG(consultation_time) as avg_time, AVG(satisfaction_score) as avg_sat, COUNT(*) as total_count FROM consultation_logs")
-            stats = cursor.fetchone()
+            cursor.execute("""
+                SELECT
+                    s.session_id,
+                    s.started_at,
+                    s.status,
+                    u.speaker,
+                    u.content
+                FROM sessions s
+                JOIN utterances u
+                  ON s.session_id = u.session_id
+                WHERE s.customer_id = %s
+                ORDER BY s.started_at DESC, u.created_at ASC
+                LIMIT 50
+            """, (customer_id,))
+
+            rows = cursor.fetchall()
             conn.close()
-            return f"Total Consultations: {stats['total_count']}, Avg Time: {stats['avg_time']}, Avg Satisfaction: {stats['avg_sat']}"
+
+            if not rows:
+                return "No previous consultation history found."
+
+            history = []
+            current_session = None
+
+            for r in rows:
+                if current_session != r["session_id"]:
+                    history.append(
+                        f"\n[Session {r['session_id']} | {r['status']} | {r['started_at']}]"
+                    )
+                    current_session = r["session_id"]
+
+                history.append(f"{r['speaker']}: {r['content']}")
+
+            return "\n".join(history)
+
         except Exception as e:
-            return f"Error calculating stats: {e}"
+            return f"Error fetching customer history: {e}"
