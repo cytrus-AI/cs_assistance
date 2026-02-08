@@ -11,31 +11,46 @@ class ReportCrew:
         )
 
     def kickoff(self):
-        # 1. Agent
         analyst = Agent(
-            role='Service Analyst',
-            goal='Analyze service metrics and report utility.',
-            backstory='You evaluate the efficiency of the AI service based on DB statistics.',
+            role="Service Analytics Expert",
+            goal="Analyze real customer service performance using database statistics.",
+            backstory="""
+            당신은 고객센터 운영 분석 전문가입니다.
+            수치 기반으로 서비스 효율을 평가하고,
+            AI 상담 도입 효과를 명확히 설명해야 합니다.
+            """,
             tools=[CSTools().get_report_stats],
-            verbose=True,
             allow_delegation=False,
+            verbose=True,
             llm=self.llm
         )
 
-        # 2. Task
         report_task = Task(
-            description="Calculate the average consultation time and satisfaction score using the tool, and write a short efficiency report in Korean.",
-            expected_output="A summary report of the current service metrics.",
+            description="""
+            1. Get Service Report Stats tool을 사용하여 실제 DB 통계를 수집하세요.
+            2. 아래 항목을 반드시 포함한 리포트를 작성하세요.
+
+            - 전체 상담 건수
+            - 상담 완료율
+            - 평균 상담 시간
+            - AI Agent 사용 비율
+            - 주요 상담 유형 분석
+            - 운영 관점에서의 개선 효과 요약
+
+            조건:
+            - 한국어로 작성
+            - 수치를 반드시 명시
+            - POC 발표용 보고서 톤
+            """,
+            expected_output="A professional Korean service performance report.",
             agent=analyst
         )
 
-        # 3. Crew
         crew = Crew(
             agents=[analyst],
             tasks=[report_task],
-            verbose=2,
-            process=Process.sequential
+            process=Process.sequential,
+            verbose=2
         )
 
-        result = crew.kickoff()
-        return result
+        return crew.kickoff()

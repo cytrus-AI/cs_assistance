@@ -1,6 +1,6 @@
 const recordBtn = document.getElementById('recordBtn');
 const summaryBtn = document.getElementById('summaryBtn');
-//const reportBtn = document.getElementById('reportBtn');
+const reportBtn = document.getElementById('reportBtn');
 const statusEl = document.getElementById('status');
 const endBtn = document.getElementById('endSessionBtn');
 
@@ -21,6 +21,14 @@ recordBtn.addEventListener('click', toggleRecording);
 summaryBtn.addEventListener('click', fetchSummary);
 //reportBtn.addEventListener('click', fetchReport);
 endBtn.onclick = endSession;
+
+
+if (reportBtn) {
+    reportBtn.addEventListener("click", () => {
+        window.location.href = "/report.html";
+    });
+}
+
 
 // --- Functions ---
 
