@@ -7,6 +7,7 @@ import os
 from openai import OpenAI
 from dotenv import load_dotenv
 import logging
+import json
 
 from backend.database import get_db_connection, init_db
 from backend.rag_service import seed_manual_data
@@ -156,9 +157,26 @@ async def stt(
     """, (session_id, transcription))
     conn.close()
 
-    # Agent2 (DB 저장 ❌)
+    # Agent2
     advisor = AdvisorCrew()
     advice_output = advisor.kickoff({"query": transcription})
+
+    # AI 응답 저장 (agent utterance)
+    conn2 = get_db_connection()
+    cursor2 = conn2.cursor()
+
+    # Agent 출력 메타데이터 저장
+    cursor2.execute("""
+        INSERT INTO agent_outputs (session_id, agent_type, output_json)
+        VALUES (%s, 'advisor', %s)
+    """, (session_id, json.dumps({
+        "advice": advice_output.advice,
+        "manual_refs": advice_output.manual_refs,
+        "web_refs": [{"title": w.title, "body": w.body, "url": w.url} for w in advice_output.web_refs]
+    }, ensure_ascii=False)))
+    
+    conn2.close()
+
 
     return {
         "session_id": session_id,
