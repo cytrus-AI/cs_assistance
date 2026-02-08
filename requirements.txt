@@ -12,5 +12,5 @@ crewai==0.35.0
 langchain-openai==0.1.7
 setuptools
 googlesearch-python
-
+pymysql==1.1.0
 
