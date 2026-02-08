@@ -2,6 +2,8 @@ import os
 import pymysql
 from dotenv import load_dotenv
 import logging
+import time
+import json
 
 load_dotenv()
 
@@ -14,6 +16,15 @@ DB_NAME = os.getenv("DB_NAME", "cs_db")
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
+def get_db_connection_with_retry(retries=10, delay=2):
+    for i in range(retries):
+        try:
+            return get_db_connection()
+        except Exception as e:
+            logger.warning(f"DB not ready ({i+1}/{retries}), retrying...")
+            time.sleep(delay)
+    raise RuntimeError("❌ DB connection failed after retries")
 
 def get_db_connection():
     return pymysql.connect(
@@ -33,7 +44,7 @@ def init_db():
     and seed PoC dummy data if empty.
     """
     try:
-        conn = get_db_connection()
+        conn = get_db_connection_with_retry()
         cursor = conn.cursor()
 
         # FK 체크 잠시 OFF
@@ -149,7 +160,7 @@ def init_db():
 
         conn.close()
 
-        # PoC 가라 데이터 삽입
+        # PoC 더미 데이터 삽입
         seed_poc_data()
 
     except Exception as e:
@@ -158,126 +169,198 @@ def init_db():
 
 def seed_poc_data():
     """
-    Insert PoC dummy data if database is empty.
-    Safe to run multiple times.
+    Insert PoC dummy data that is 100% aligned with
+    actual runtime DB schema & main.py behavior.
     """
     try:
         conn = get_db_connection()
         cursor = conn.cursor()
 
-        # 이미 데이터가 있으면 skip
-        cursor.execute("SELECT COUNT(*) AS cnt FROM customers;")
+        # 이미 세션이 있으면 skip
+        cursor.execute("SELECT COUNT(*) AS cnt FROM sessions;")
         if cursor.fetchone()["cnt"] > 0:
-            logger.info("ℹ️ PoC seed skipped (existing data found).")
+            logger.info("ℹ️ PoC seed skipped (existing sessions found).")
             conn.close()
             return
 
-        logger.info("🌱 Seeding PoC dummy data...")
+        logger.info("🌱 Seeding PoC dummy data (IMPLEMENTATION-ALIGNED)...")
 
-        # ------------------------
-        # 1. 고객
-        # ------------------------
+        # -------------------------------------------------
+        # 1. Customers
+        # -------------------------------------------------
         customers = [
-            ("CUST-001", "홍길동"),   # 반복 민원 고객
-            ("CUST-002", "김영희"),   # 배송 지연
-            ("CUST-003", "이철수"),   # AS 문의
+            ("CUST-001", "홍길동"),   # 반복 반품
+            ("CUST-002", "김민수"),   # 배송 지연
+            ("CUST-003", "이영희"),   # AS
+            ("CUST-004", "박지은"),   # 회원 혜택
         ]
-        cursor.executemany(
-            "INSERT INTO customers (customer_id, name) VALUES (%s, %s)",
-            customers
-        )
+        cursor.executemany("""
+            INSERT INTO customers (customer_id, name)
+            VALUES (%s, %s)
+        """, customers)
 
-        # ------------------------
-        # 2. 상담사
-        # ------------------------
+        # -------------------------------------------------
+        # 2. Counselor
+        # -------------------------------------------------
         cursor.execute("""
-        INSERT INTO counselors (name, role)
-        VALUES ('김상담', 'senior')
+            INSERT INTO counselors (name, role)
+            VALUES ('김상담', 'senior')
         """)
         counselor_id = cursor.lastrowid
 
-        # =========================================================
-        # 고객 1: 반복 반품 문의
-        # =========================================================
-        # 세션 1
-        cursor.execute("""
-        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
-        VALUES ('CUST-001', %s, 'closed', NOW())
-        """, (counselor_id,))
-        s1 = cursor.lastrowid
+        # -------------------------------------------------
+        # Helper
+        # -------------------------------------------------
+        def create_session(
+            customer_id,
+            started_at,
+            ended_at,
+            utterances,
+            advisor_output=None,
+            metrics=None,
+            review=None
+        ):
+            # session
+            cursor.execute("""
+                INSERT INTO sessions (customer_id, counselor_id, status, started_at, ended_at)
+                VALUES (%s, %s, 'closed', %s, %s)
+            """, (customer_id, counselor_id, started_at, ended_at))
+            session_id = cursor.lastrowid
 
-        cursor.executemany("""
-        INSERT INTO utterances (session_id, speaker, content)
-        VALUES (%s, %s, %s)
-        """, [
-            (s1, 'customer', '반품하고 싶어요'),
-            (s1, 'counselor', '구매 후 7일 이내 반품이 가능합니다.')
-        ])
+            # utterances
+            for speaker, content in utterances:
+                cursor.execute("""
+                    INSERT INTO utterances (session_id, speaker, content)
+                    VALUES (%s, %s, %s)
+                """, (session_id, speaker, content))
 
-        cursor.execute("""
-        INSERT INTO customer_reviews (session_id, rating, comment)
-        VALUES (%s, 4, '응대는 친절했어요')
-        """, (s1,))
+            # agent_outputs (advisor only)
+            if advisor_output:
+                cursor.execute("""
+                    INSERT INTO agent_outputs (session_id, agent_type, output_json)
+                    VALUES (%s, 'advisor', %s)
+                """, (session_id, advisor_output))
 
-        # 세션 2
-        cursor.execute("""
-        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
-        VALUES ('CUST-001', %s, 'closed', NOW())
-        """, (counselor_id,))
-        s2 = cursor.lastrowid
+            # session_metrics (dummy only)
+            if metrics:
+                cursor.execute("""
+                    INSERT INTO session_metrics
+                    (session_id, total_duration_sec, avg_response_time_sec, resolved)
+                    VALUES (%s, %s, %s, %s)
+                """, (
+                    session_id,
+                    metrics["duration"],
+                    metrics["avg_response"],
+                    metrics["resolved"]
+                ))
 
-        cursor.executemany("""
-        INSERT INTO utterances (session_id, speaker, content)
-        VALUES (%s, %s, %s)
-        """, [
-            (s2, 'customer', '아직 반품 처리가 안 됐어요'),
-            (s2, 'counselor', '처리 상태를 확인 후 안내드리겠습니다.')
-        ])
+            # customer_reviews (dummy only)
+            if review:
+                cursor.execute("""
+                    INSERT INTO customer_reviews (session_id, rating, comment)
+                    VALUES (%s, %s, %s)
+                """, (
+                    session_id,
+                    review["rating"],
+                    review["comment"]
+                ))
 
-        # =========================================================
-        # 고객 2: 배송 지연
-        # =========================================================
-        cursor.execute("""
-        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
-        VALUES ('CUST-002', %s, 'closed', NOW())
-        """, (counselor_id,))
-        s3 = cursor.lastrowid
+        # -------------------------------------------------
+        # 3. Sessions
+        # -------------------------------------------------
 
-        cursor.executemany("""
-        INSERT INTO utterances (session_id, speaker, content)
-        VALUES (%s, %s, %s)
-        """, [
-            (s3, 'customer', '배송이 너무 늦어요'),
-            (s3, 'counselor', '3일 이상 지연 시 보상 포인트가 지급됩니다.')
-        ])
+        # Session 1: 반품 (정상)
+        create_session(
+            "CUST-001",
+            "2026-02-07 09:00:00", "2026-02-07 09:05:00",
+            [
+                ("customer", "반품하고 싶은데 절차가 어떻게 되나요?"),
+                ("counselor", "구매 후 7일 이내 반품이 가능합니다."),
+            ],
+            advisor_output=json.dumps({
+                "advice": "구매 후 7일 이내 반품 가능함을 안내하세요.",
+                "manual_refs": [
+                    "반품 규정: 구매 후 7일 이내에는 무조건 반품이 가능합니다."
+                ],
+                "web_refs": []
+            }, ensure_ascii=False),
+            metrics={"duration": 300, "avg_response": 4.8, "resolved": True},
+            review={"rating": 4, "comment": "빠른 안내 감사합니다."}
+        )
 
-        cursor.execute("""
-        INSERT INTO session_metrics (session_id, total_duration_sec, resolved)
-        VALUES (%s, 420, TRUE)
-        """, (s3,))
+        # Session 2: 반품 반복
+        create_session(
+            "CUST-001",
+            "2026-02-07 10:30:00", "2026-02-07 10:50:00",
+            [
+                ("customer", "어제도 문의했는데 아직 반품 처리가 안 됐어요."),
+                ("counselor", "처리 상태를 다시 확인해드리겠습니다."),
+                ("agent", "반품 처리 상태 확인 후 고객에게 안내하세요.")
+            ],
+            advisor_output=json.dumps({
+                "advice": "기존 반품 요청 상태를 확인 후 진행 상황을 안내하세요.",
+                "manual_refs": [
+                    "환불 절차: 환불은 영수증 지참 시 3영업일 이내 처리됩니다."
+                ],
+                "web_refs": []
+            }, ensure_ascii=False),
+            metrics={"duration": 1200, "avg_response": 7.1, "resolved": False},
+            review={"rating": 2, "comment": "처리가 늦어요."}
+        )
 
-        # =========================================================
-        # 고객 3: AS 문의 (리뷰 없음)
-        # =========================================================
-        cursor.execute("""
-        INSERT INTO sessions (customer_id, counselor_id, status, ended_at)
-        VALUES ('CUST-003', %s, 'closed', NOW())
-        """, (counselor_id,))
-        s4 = cursor.lastrowid
+        # Session 3: 배송 지연
+        create_session(
+            "CUST-002",
+            "2026-02-07 11:00:00", "2026-02-07 11:05:00",
+            [
+                ("customer", "배송이 4일째 안 와요."),
+                ("counselor", "배송 지연 보상 여부를 확인해드리겠습니다."),
+            ],
+            advisor_output=json.dumps({
+                "advice": "3일 이상 배송 지연 시 보상 정책을 안내하세요.",
+                "manual_refs": [
+                    "배송 지연 보상: 3일 이상 지연 시 3000원 포인트 지급."
+                ],
+                "web_refs": []
+            }, ensure_ascii=False),
+            metrics={"duration": 280, "avg_response": 3.9, "resolved": True},
+            review={"rating": 5, "comment": "친절했어요."}
+        )
 
-        cursor.executemany("""
-        INSERT INTO utterances (session_id, speaker, content)
-        VALUES (%s, %s, %s)
-        """, [
-            (s4, 'customer', 'AS 기간이 아직 남아있나요?'),
-            (s4, 'counselor', '구매일로부터 1년까지 무상 AS 가능합니다.')
-        ])
+        # Session 4: AS
+        create_session(
+            "CUST-003",
+            "2026-02-07 11:30:00", "2026-02-07 11:40:00",
+            [
+                ("customer", "제품이 고장났는데 AS 되나요?"),
+                ("counselor", "구매일 기준 1년 이내 무상 AS가 가능합니다."),
+            ],
+            advisor_output=None,
+            metrics={"duration": 600, "avg_response": 5.0, "resolved": True},
+            review={"rating": 4, "comment": "설명이 명확했어요."}
+        )
+
+        # Session 5: 회원 혜택
+        create_session(
+            "CUST-004",
+            "2026-02-07 13:00:00", "2026-02-07 13:03:00",
+            [
+                ("customer", "신규 회원 혜택이 뭐가 있나요?"),
+                ("counselor", "10% 할인 쿠폰이 즉시 지급됩니다."),
+            ],
+            advisor_output=None,
+            metrics={"duration": 180, "avg_response": 2.5, "resolved": True},
+            review={"rating": 5, "comment": "짧고 좋았어요."}
+        )
 
         conn.close()
-        logger.info("✅ PoC dummy data seeded successfully.")
+        logger.info("✅ PoC dummy data seeded (implementation-aligned).")
 
     except Exception as e:
         logger.error(f"❌ Failed to seed PoC data: {e}")
+
+
+
 
 
 
