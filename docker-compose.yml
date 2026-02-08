@@ -12,6 +12,7 @@ services:
       - DB_USER=${DB_USER:-root}
       - DB_PASSWORD=${DB_PASSWORD}
       - DB_NAME=${DB_NAME:-cs_assistance}
+      - TZ=Asia/Seoul
     volumes:
       - ./chroma_data:/app/chroma_data
       - ./uploads:/app/uploads
