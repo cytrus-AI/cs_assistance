@@ -13,7 +13,9 @@ from backend.database import get_db_connection, init_db
 from backend.rag_service import seed_manual_data
 
 # Crews
-from backend.crews.summary_crew import SummaryCrew
+from backend.services.summary_agent import SummaryService
+
+#from backend.crews.summary_crew import SummaryCrew
 from backend.crews.advisor_crew import AdvisorCrew
 from backend.crews.report_crew import ReportCrew
 
@@ -58,19 +60,12 @@ class EndSessionRequest(BaseModel):
 async def get_customer_summary(req: SummaryRequest):
     try:
         customer_id = req.customer_id
-        crew = SummaryCrew()
 
-        # ✅ Crew 실행
-        crew_output = crew.kickoff(inputs={"customer_id": customer_id})
+        # ✅ LangChain 요약 서비스 호출
+        summary_service = SummaryService()
+        summary_text = summary_service.summarize(customer_id)
 
-        # ✅ 핵심: text만 추출
-        summary_text = (
-            crew_output.text
-            if hasattr(crew_output, "text")
-            else str(crew_output)
-        )
-
-        # 고객 메타
+        # ✅ 고객 메타 정보 조회 (기존 그대로)
         conn = get_db_connection()
         cursor = conn.cursor()
 
@@ -85,6 +80,7 @@ async def get_customer_summary(req: SummaryRequest):
             WHERE c.customer_id = %s
             GROUP BY c.customer_id, c.name
         """, (customer_id,))
+
         meta = cursor.fetchone()
         conn.close()
 
@@ -93,13 +89,16 @@ async def get_customer_summary(req: SummaryRequest):
                 "id": meta["customer_id"],
                 "name": meta["name"] or "이름 없음",
                 "total_sessions": meta["total_sessions"],
-                "last_session_at": str(meta["last_session_at"])
+                "last_session_at": (
+                    str(meta["last_session_at"])
+                    if meta["last_session_at"] else None
+                )
             },
-            "raw_summary": summary_text   # ✅ 이제 문자열
+            "raw_summary": summary_text  # ✅ 이미 문자열
         }
 
     except Exception as e:
-        logger.error(f"Summary Crew Error: {e}")
+        logger.exception("Summary Service Error")
         return {"error": "요약 정보를 가져올 수 없습니다."}
 
 
