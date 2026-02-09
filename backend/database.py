@@ -221,9 +221,11 @@ def seed_poc_data():
         logger.info("🌱 Seeding PoC dummy data...")
 
         # users (AUTH)
+        #id : counselor1
+        #pw : kimsangdam123!
         cursor.execute("""
         INSERT INTO users (username, password)
-        VALUES ('counselor1', 'DUMMY_HASH')
+        VALUES ('counselor1', '$2a$12$u31K.10nM5f9k4jH30L7N.gA48LWojmDb3a4rKk2XpvpqjhG3uyjO')
         """)
         user_id = cursor.lastrowid
 
