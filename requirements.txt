@@ -10,7 +10,6 @@ httpx==0.27.2
 duckduckgo-search==6.3.7
 crewai==0.35.0
 langchain-openai==0.1.7
-setuptools
+setuptools==69.5.1
 googlesearch-python
 pymysql==1.1.0
-
