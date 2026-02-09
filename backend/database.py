@@ -236,9 +236,11 @@ def seed_poc_data():
 
         # customers
         customers = [
-            ("CUST-001", "홍길동"),
-            ("CUST-002", "김민수"),
-            ("CUST-003", "이영희"),
+            ("CUST-001", "홍길동"),   # 반복 반품
+            ("CUST-002", "김민수"),   # 배송 지연
+            ("CUST-003", "이영희"),   # AS
+            ("CUST-004", "박지은"),   # 회원 혜택
+            ("CUST-005", "최지훈"),   # 냉장고 고장 점검/AS
         ]
         cursor.executemany("""
         INSERT INTO customers (customer_id, name)
@@ -275,29 +277,108 @@ def seed_poc_data():
             """, (sid, rating, "전반적으로 만족"))
 
         # sessions
+        # Session 1: 반품 (정상)
         create_session(
             "CUST-001",
             [
-                ("customer", "반품 절차가 궁금해요."),
-                ("counselor", "구매 후 7일 이내 반품 가능합니다."),
-                ("agent", "반품 규정을 안내하세요.")
+                ("customer", "반품하고 싶은데 절차가 어떻게 되나요?"),
+                ("counselor", "구매 후 7일 이내 반품이 가능합니다."),
+                ("agent", "구매 후 7일 이내 반품 가능함을 안내하세요.")
             ],
-            {"advice": "반품 규정 안내", "manual_refs": ["반품 규정"], "web_refs": []},
+            {
+                "advice": "구매 후 7일 이내 반품 가능함을 안내하세요.",
+                "manual_refs": [
+                    "반품 규정: 구매 후 7일 이내에는 무조건 반품이 가능합니다."
+                ],
+                "web_refs": []
+            },
             300,
             4
         )
 
+        # Session 2: 반품 반복 민원
+        create_session(
+            "CUST-001",
+            [
+                ("customer", "어제도 문의했는데 아직 반품 처리가 안 됐어요."),
+                ("counselor", "처리 상태를 다시 확인해드리겠습니다."),
+                ("agent", "기존 반품 요청 상태를 확인 후 고객에게 안내하세요.")
+            ],
+            {
+                "advice": "기존 반품 요청 상태를 확인 후 진행 상황을 안내하세요.",
+                "manual_refs": [
+                    "환불 절차: 환불은 영수증 지참 시 3영업일 이내 처리됩니다."
+                ],
+                "web_refs": []
+            },
+            1200,
+            2
+        )
+
+        # Session 3: 배송 지연
         create_session(
             "CUST-002",
             [
-                ("customer", "배송이 너무 늦어요."),
-                ("counselor", "지연 보상 대상 확인하겠습니다."),
-                ("agent", "배송 지연 보상 정책 안내")
+                ("customer", "배송이 4일째 안 와요."),
+                ("counselor", "배송 지연 보상 여부를 확인해드리겠습니다."),
+                ("agent", "배송 지연 보상 정책을 안내하세요.")
             ],
-            {"advice": "배송 지연 보상 안내", "manual_refs": ["배송 지연 보상"], "web_refs": []},
-            420,
+            {
+                "advice": "3일 이상 배송 지연 시 보상 정책을 안내하세요.",
+                "manual_refs": [
+                    "배송 지연 보상: 3일 이상 지연 시 3000원 포인트 지급."
+                ],
+                "web_refs": []
+            },
+            280,
             5
         )
+
+        # Session 4: AS 문의
+        create_session(
+            "CUST-003",
+            [
+                ("customer", "제품이 고장났는데 AS 되나요?"),
+                ("counselor", "구매일 기준 1년 이내 무상 AS가 가능합니다.")
+            ],
+            None,
+            600,
+            4
+        )
+
+        # Session 5: 회원 혜택
+        create_session(
+            "CUST-004",
+            [
+                ("customer", "신규 회원 혜택이 뭐가 있나요?"),
+                ("counselor", "10% 할인 쿠폰이 즉시 지급됩니다.")
+            ],
+            None,
+            180,
+            5
+        )
+
+        # Session 6: 냉장고 고장 (점검 절차 안내)
+        create_session(
+            "CUST-005",
+            [
+                ("customer", "냉장고가 갑자기 안 시원하고 소음도 커졌어요. 고장인가요?"),
+                ("counselor", "기본 점검을 먼저 안내드리고, 지속되면 AS 접수를 도와드리겠습니다."),
+                ("agent", "온도 설정, 문 패킹, 수평/환기 공간 확인을 안내하고 지속 시 AS 접수를 유도하세요.")
+            ],
+            {
+                "advice": "온도 설정, 문 밀폐, 수평 및 환기 공간을 우선 점검하도록 안내하고 지속 시 AS 접수를 진행하세요.",
+                "manual_refs": [
+                    "냉장고 온도 점검: 온도 설정과 문 밀폐 상태를 확인하세요.",
+                    "냉장고 소음 점검: 수평 및 환기 공간을 확인하세요.",
+                    "AS 접수 안내: 점검 후에도 증상이 지속되면 AS 접수를 진행하세요."
+                ],
+                "web_refs": []
+            },
+            600,
+            5
+        )
+
 
         conn.close()
         logger.info("✅ PoC dummy data seeded.")
