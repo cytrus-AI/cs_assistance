@@ -14,10 +14,11 @@ from backend.rag_service import seed_manual_data
 
 # Crews
 from backend.services.summary_agent import SummaryService
+from backend.services.report_agent import ReportService
 
 #from backend.crews.summary_crew import SummaryCrew
 from backend.crews.advisor_crew import AdvisorCrew
-from backend.crews.report_crew import ReportCrew
+#from backend.crews.report_crew import ReportCrew
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO)
@@ -192,11 +193,16 @@ async def stt(
 @app.get("/api/agent/report")
 async def get_report():
     try:
-        result = ReportCrew().kickoff()
-        return {"report": str(result)}
+        report_service = ReportService()
+        report_text = report_service.generate_report()
+
+        return {
+            "report": report_text
+        }
+
     except Exception as e:
-        logger.error(f"Report Crew Error: {e}")
-        return {"report": "리포트 생성 실패"}
+        logger.exception("Report Service Error")
+        return {"error": "리포트를 생성할 수 없습니다."}
 
 
 @app.post("/api/session/end")
